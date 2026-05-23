@@ -1,0 +1,222 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+  
+    function isSuperAdmin() {
+      return request.auth != null && 
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'super_admin' &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isActive', true) == true;
+    }
+
+    function isOrgAdmin() {
+      return request.auth != null && 
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'admin' &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isActive', true) == true;
+    }
+
+    function isDriver() {
+      return request.auth != null && 
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'driver' &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isActive', true) == true;
+    }
+
+    function isOrgStaff() {
+      return request.auth != null && 
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'org_staff' &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isActive', true) == true;
+    }
+
+    function getOrgId() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('orgId', '');
+    }
+
+    // Admins can manage users, users can read, create, and update their own profile
+    match /users/{userId} {
+      allow read, write: if isSuperAdmin();
+      allow read, create, update: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Public Creation, Admin Management
+    match /bookings/{docId} {
+      allow create: if true;
+      allow read, update, delete: if isSuperAdmin();
+    }
+    match /contacts/{docId} {
+      allow create: if true;
+      allow read, update, delete: if isSuperAdmin();
+    }
+    match /corporate_hires/{docId} {
+      allow create: if true;
+      allow read, update, delete: if isSuperAdmin();
+    }
+
+    // Organizations
+    match /organizations/{docId} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+      allow create: if request.auth != null;
+    }
+
+    // Organizational Sub-entities
+    match /employees/{docId} {
+      allow read: if isSuperAdmin() || (isOrgAdmin() && resource.data.orgId == getOrgId()) || (isDriver() && resource.data.orgId == getOrgId()) || (isOrgStaff() && resource.data.orgId == getOrgId());
+      allow create: if isSuperAdmin() || (isOrgAdmin() && request.resource.data.orgId == getOrgId());
+      allow update: if isSuperAdmin() || (isOrgAdmin() && resource.data.orgId == getOrgId() && request.resource.data.orgId == getOrgId()) || (isOrgStaff() && resource.data.email == request.auth.token.email);
+      allow delete: if isSuperAdmin() || (isOrgAdmin() && resource.data.orgId == getOrgId());
+    }
+    match /departments/{docId} {
+      allow read: if isSuperAdmin() || (isOrgAdmin() && resource.data.orgId == getOrgId());
+      allow create: if isSuperAdmin() || (isOrgAdmin() && request.resource.data.orgId == getOrgId());
+      allow update: if isSuperAdmin() || (isOrgAdmin() && resource.data.orgId == getOrgId() && request.resource.data.orgId == getOrgId());
+      allow delete: if isSuperAdmin() || (isOrgAdmin() && resource.data.orgId == getOrgId());
+    }
+    match /drivers/{docId} {
+      allow read: if isSuperAdmin() || (isOrgAdmin() && resource.data.orgId == getOrgId()) || (isDriver() && (resource.data.uid == request.auth.uid || resource.data.email == request.auth.token.email)) || isOrgStaff();
+      allow create: if isSuperAdmin() || (isOrgAdmin() && request.resource.data.orgId == getOrgId());
+      allow update: if isSuperAdmin() || (isOrgAdmin() && resource.data.orgId == getOrgId() && request.resource.data.orgId == getOrgId());
+      allow delete: if isSuperAdmin() || (isOrgAdmin() && resource.data.orgId == getOrgId());
+    }
+    match /subscriptions/{docId} {
+      allow read: if isSuperAdmin() || (isOrgAdmin() && resource.data.orgId == getOrgId());
+      allow create: if request.auth != null;
+      allow update: if isSuperAdmin() || (isOrgAdmin() && resource.data.orgId == getOrgId() && request.resource.data.orgId == getOrgId());
+      allow delete: if isSuperAdmin();
+    }
+    match /subscription_plans/{docId} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+
+    // Public Read, Admin Management (Transport Data)
+    match /routes/{docId} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+    match /terminals/{docId} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+    match /schedules/{docId} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+    match /cities/{docId} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+
+    // Staff and Admin Management
+    match /attendance/{docId} {
+      allow read: if isSuperAdmin() || isOrgStaff() || isOrgAdmin() || isDriver();
+      allow create: if isSuperAdmin() || isOrgStaff() || request.auth != null;
+      allow update, delete: if isSuperAdmin() || isOrgStaff();
+    }
+    match /leaves/{docId} {
+      allow read: if isSuperAdmin() || isOrgStaff() || isOrgAdmin();
+      allow create: if isSuperAdmin() || isOrgStaff() || isOrgAdmin();
+      allow update, delete: if isSuperAdmin() || isOrgStaff() || isOrgAdmin();
+    }
+
+    // QR Codes for attendance
+    match /qr_codes/{docId} {
+      allow read: if isSuperAdmin() || isOrgAdmin() || isDriver() || isOrgStaff();
+      allow create: if isDriver();
+      allow update: if isDriver() || (isSuperAdmin());
+      allow delete: if isSuperAdmin();
+    }
+
+    // Hire Packages / Services
+    match /hire_services/{docId} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+
+    // Customers
+    match /customers/{docId} {
+      allow read, write: if isSuperAdmin() || isOrgStaff();
+      allow create: if request.auth != null;
+    }
+
+    // Sub-Plans (linked to subscription plans)
+    match /sub_plans/{docId} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+
+    // Settings (Admin only)
+    match /settings/{docId} {
+      allow read, write: if isSuperAdmin();
+    }
+
+    // System Logs
+    match /activity_logs/{docId} {
+      allow read: if isSuperAdmin();
+      allow write: if request.auth != null; // Any logged-in user can log activity
+    }
+
+    // Leave Balances
+    match /leave_balances/{docId} {
+      allow read: if isSuperAdmin() || isOrgStaff();
+      allow write: if isSuperAdmin();
+    }
+
+    // Default deny for anything not explicitly mentioned above
+    // Org Messages
+    match /org_messages/{docId} {
+      allow create: if isOrgStaff();
+      allow read: if isSuperAdmin() || isOrgAdmin();
+      allow update: if isSuperAdmin() || isOrgAdmin();
+    }
+
+    // Vehicle Reports
+    match /vehicle_reports/{docId} {
+      allow read: if isSuperAdmin() || isOrgAdmin() || isDriver();
+      allow create: if isDriver();
+      allow update: if isSuperAdmin() || isOrgAdmin();
+    }
+
+    // Admin Chat Conversations
+    match /admin_conversations/{docId} {
+      allow read: if isSuperAdmin() || (isOrgAdmin() && resource.data.orgId == getOrgId());
+      allow create: if isSuperAdmin() || isOrgAdmin();
+      allow update: if isSuperAdmin() || (isOrgAdmin() && resource.data.orgId == getOrgId());
+      allow delete: if isSuperAdmin();
+    }
+
+    // Admin Chat Messages
+    match /admin_chat_messages/{docId} {
+      allow read: if isSuperAdmin() || isOrgAdmin();
+      allow create: if isSuperAdmin() || isOrgAdmin();
+      allow update: if isSuperAdmin() || isOrgAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
+    // Employee Chat Conversations
+    match /employee_conversations/{docId} {
+      allow read: if isSuperAdmin() || isOrgAdmin() || (request.auth != null && resource.data.participantIds.hasAny([request.auth.uid]));
+      allow create: if request.auth != null && request.resource.data.participantIds.hasAny([request.auth.uid]);
+      allow update: if isSuperAdmin() || isOrgAdmin() || (request.auth != null && resource.data.participantIds.hasAny([request.auth.uid]));
+    }
+
+    // Employee Chat Messages
+    match /employee_chat_messages/{docId} {
+      allow read: if isSuperAdmin() || isOrgAdmin() || (request.auth != null &&
+        exists(/databases/$(database)/documents/employee_conversations/$(resource.data.conversationId)) &&
+        get(/databases/$(database)/documents/employee_conversations/$(resource.data.conversationId)).data.participantIds.hasAny([request.auth.uid]));
+      allow create: if request.auth != null &&
+        exists(/databases/$(database)/documents/employee_conversations/$(request.resource.data.conversationId)) &&
+        get(/databases/$(database)/documents/employee_conversations/$(request.resource.data.conversationId)).data.participantIds.hasAny([request.auth.uid]);
+      allow update: if isSuperAdmin() || isOrgAdmin() || (request.auth != null &&
+        exists(/databases/$(database)/documents/employee_conversations/$(resource.data.conversationId)) &&
+        get(/databases/$(database)/documents/employee_conversations/$(resource.data.conversationId)).data.participantIds.hasAny([request.auth.uid]));
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
